@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "backend/app/main.py",
+      "use": "@vercel/python"
+    },
+    {
+      "src": "web/package.json",
+      "use": "@vercel/next"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/health",
+      "dest": "backend/app/main.py",
+      "continue": true
+    },
+    {
+      "src": "/api/cron/ping",
+      "dest": "backend/app/main.py",
+      "continue": true
+    },
+    {
+      "src": "/receipts",
+      "dest": "backend/app/main.py",
+      "continue": true
+    },
+    {
+      "src": "/webhook/(.*)",
+      "dest": "backend/app/main.py",
+      "continue": true
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/ping",
+      "schedule": "*/15 * * * *"
+    }
+  ]
+}

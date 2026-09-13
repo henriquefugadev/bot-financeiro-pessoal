@@ -1,0 +1,4 @@
+web/.next
+web/build*.log
+web/.env.local
+web/.env*.local

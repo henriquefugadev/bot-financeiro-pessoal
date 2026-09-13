@@ -1,0 +1,1 @@
+Task 2: HMAC validation adicionada a backend/app/main.py. Importado HTTPException e Header. Adicionada validação do header X-Telegram-Bot-Api-Secret-Token. Se token inválido → 403 Forbidden. Commit: 7e8050d.

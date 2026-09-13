@@ -1,0 +1,10 @@
+.env
+
+.vercel
+.superpowers/
+
+node_modules/
+web/node_modules/
+.next/
+
+notas fiscais/
