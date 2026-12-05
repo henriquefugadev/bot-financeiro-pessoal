@@ -1,28 +1,86 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
+/* Modo escuro por classe no <html> (segue o sistema por padrão; dá pra trocar no "Mais"). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tokens: caderninho de contas. Base neutra fria; azul-caneta = gasto e ações;
+   verde = entrada/rendimento; vermelho = só alerta (sobrou negativo). */
 :root {
-  --bg: #FFFFFF;
-  --bg-card: #F8F9FA;
-  --text: #1A1A2E;
-  --text-muted: #6B7280;
-  --accent: #3B82F6;
-  --positive: #10B981;
-  --alert: #F59E0B;
+  --paper: #f5f6f8;
+  --surface: #ffffff;
+  --ink: #1a2230;
+  --muted: #5f6b7d;
+  --line: #e2e6ec;
+  --pen: #3e64c8;
+  --pen-soft: #dfe7fa;
+  --gain: #1e8e5a;
+  --gain-soft: #dcf1e6;
+  --alert: #c8413b;
+  color-scheme: light;
 }
-
 .dark {
-  --bg: #0F172A;
-  --bg-card: #1E293B;
-  --text: #F1F5F9;
-  --text-muted: #94A3B8;
-  --accent: #60A5FA;
-  --positive: #34D399;
-  --alert: #FBBF24;
+  --paper: #12161d;
+  --surface: #1a1f28;
+  --ink: #e6e9ef;
+  --muted: #98a2b3;
+  --line: #2a313c;
+  --pen: #7c9bea;
+  --pen-soft: #26324d;
+  --gain: #4cc38a;
+  --gain-soft: #1c3a2c;
+  --alert: #ef6b63;
+  color-scheme: dark;
 }
 
-body {
-  background-color: var(--bg);
-  color: var(--text);
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-pen: var(--pen);
+  --color-pen-soft: var(--pen-soft);
+  --color-gain: var(--gain);
+  --color-gain-soft: var(--gain-soft);
+  --color-alert: var(--alert);
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --radius-control: 8px;
+  --radius-card: 12px;
 }
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1, "lnum" 1; /* números alinhados em coluna */
+}
+
+:focus-visible {
+  outline: 2px solid var(--pen);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* Folha (sheet) que sobe no celular e vira janela no desktop */
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 34rem;
+  max-height: 92dvh;
+  border: 0;
+  padding: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+@media (min-width: 768px) {
+  dialog.sheet { margin: auto; border-radius: 12px; }
+}
+dialog.sheet::backdrop { background: rgb(10 14 20 / 0.45); }

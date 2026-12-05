@@ -1,0 +1,61 @@
+# Conjunto de avaliação da busca semântica (o "R" do RAG).
+# catalogo: nomes de produto como aparecem nas notas (abreviados, como o Gemini transcreve)
+# perguntas: o que a pessoa escreve -> quais itens do catálogo DEVEM aparecer entre os 5 primeiros
+# Rodar: python backend/scripts/avaliar_rag.py            (Gemini de verdade, precisa da GEMINI_API_KEY)
+#        python backend/scripts/avaliar_rag.py --falso    (embedder falso, sem rede)
+catalogo:
+  - {nome: "OVO BCO EXT C/30", categoria: "Carnes e ovos"}
+  - {nome: "OVOS VERM GDE 12UN", categoria: "Carnes e ovos"}
+  - {nome: "ACHOC OVOMALTINE 400G", categoria: "Mercearia"}
+  - {nome: "LEITE INTEG ITALAC 1L", categoria: "Laticínios"}
+  - {nome: "LTE DESN PIRACANJUBA 1L", categoria: "Laticínios"}
+  - {nome: "R. QUEIJO MUSSARELA ITALAC BARRA KG", categoria: "Laticínios"}
+  - {nome: "IOG NAT NESTLE 170G", categoria: "Laticínios"}
+  - {nome: "CAFE PILAO TRAD 500G", categoria: "Mercearia"}
+  - {nome: "CAFE 3 CORACOES EXTRAFORTE 250G", categoria: "Mercearia"}
+  - {nome: "ARROZ TIO JOAO T1 5KG", categoria: "Mercearia"}
+  - {nome: "FEIJAO CARIOCA KICALDO 1KG", categoria: "Mercearia"}
+  - {nome: "ACUCAR CRISTAL UNIAO 5KG", categoria: "Mercearia"}
+  - {nome: "OLEO SOJA LIZA 900ML", categoria: "Mercearia"}
+  - {nome: "PAPEL HIG NEVE FL DUPLA 12UN", categoria: "Higiene"}
+  - {nome: "DES. REXONA ROLLON 50ML MASC ANTIBACIN", categoria: "Higiene"}
+  - {nome: "SAB. NIVEA 85GR HIDRAT AVEIA", categoria: "Higiene"}
+  - {nome: "CR DENT COLGATE TRIPLA 90G", categoria: "Higiene"}
+  - {nome: "DET YPE NEUTRO 500ML", categoria: "Limpeza"}
+  - {nome: "AGUA SANIT QBOA 2L", categoria: "Limpeza"}
+  - {nome: "SAB PO OMO 1,6KG", categoria: "Limpeza"}
+  - {nome: "HORT.BANANA PRATA KG", categoria: "Hortifruti"}
+  - {nome: "HORT.TOMATE ITALIANO KG", categoria: "Hortifruti"}
+  - {nome: "HORT.BATATA INGLESA KG", categoria: "Hortifruti"}
+  - {nome: "HORT.LARANJA PERA KG", categoria: "Hortifruti"}
+  - {nome: "AC. LINGUICA TOSCANA CHURRASCO", categoria: "Carnes e ovos"}
+  - {nome: "AC. SUI LOMBO KG", categoria: "Carnes e ovos"}
+  - {nome: "CONG. FILE DE COXASOBRE IQF SUPER FRAN", categoria: "Congelados"}
+  - {nome: "PAO FRANCES KG", categoria: "Padaria"}
+  - {nome: "PAO FORMA PULLMAN 480G", categoria: "Padaria"}
+  - {nome: "CERV HEINEKEN LT 350ML", categoria: "Bebidas"}
+  - {nome: "REFRI COCA COLA PET 2L", categoria: "Bebidas"}
+  - {nome: "RACAO FRISKIES 85G ADULTO PEIXE BRANCO", categoria: "Outros"}
+perguntas:
+  - {pergunta: "cartela de ovo", esperados: ["OVO BCO EXT C/30", "OVOS VERM GDE 12UN"]}
+  - {pergunta: "ovos", esperados: ["OVO BCO EXT C/30", "OVOS VERM GDE 12UN"]}
+  - {pergunta: "leite", esperados: ["LEITE INTEG ITALAC 1L", "LTE DESN PIRACANJUBA 1L"]}
+  - {pergunta: "leite desnatado", esperados: ["LTE DESN PIRACANJUBA 1L"]}
+  - {pergunta: "queijo", esperados: ["R. QUEIJO MUSSARELA ITALAC BARRA KG"]}
+  - {pergunta: "iogurte", esperados: ["IOG NAT NESTLE 170G"]}
+  - {pergunta: "café", esperados: ["CAFE PILAO TRAD 500G", "CAFE 3 CORACOES EXTRAFORTE 250G"]}
+  - {pergunta: "arroz", esperados: ["ARROZ TIO JOAO T1 5KG"]}
+  - {pergunta: "feijão", esperados: ["FEIJAO CARIOCA KICALDO 1KG"]}
+  - {pergunta: "papel higiênico", esperados: ["PAPEL HIG NEVE FL DUPLA 12UN"]}
+  - {pergunta: "desodorante", esperados: ["DES. REXONA ROLLON 50ML MASC ANTIBACIN"]}
+  - {pergunta: "pasta de dente", esperados: ["CR DENT COLGATE TRIPLA 90G"]}
+  - {pergunta: "sabão em pó", esperados: ["SAB PO OMO 1,6KG"]}
+  - {pergunta: "detergente", esperados: ["DET YPE NEUTRO 500ML"]}
+  - {pergunta: "água sanitária", esperados: ["AGUA SANIT QBOA 2L"]}
+  - {pergunta: "banana", esperados: ["HORT.BANANA PRATA KG"]}
+  - {pergunta: "linguiça", esperados: ["AC. LINGUICA TOSCANA CHURRASCO"]}
+  - {pergunta: "frango", esperados: ["CONG. FILE DE COXASOBRE IQF SUPER FRAN"]}
+  - {pergunta: "pão", esperados: ["PAO FRANCES KG", "PAO FORMA PULLMAN 480G"]}
+  - {pergunta: "cerveja", esperados: ["CERV HEINEKEN LT 350ML"]}
+  - {pergunta: "refrigerante", esperados: ["REFRI COCA COLA PET 2L"]}
+  - {pergunta: "comida de gato", esperados: ["RACAO FRISKIES 85G ADULTO PEIXE BRANCO"]}

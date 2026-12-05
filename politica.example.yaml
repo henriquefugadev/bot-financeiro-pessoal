@@ -1,0 +1,75 @@
+# Política de investimentos do casal — EXEMPLO com números fictícios.
+# Copie para politica.yaml (que fica fora do git, o repositório é público) e preencha.
+# Simular: python backend/scripts/simular_aporte.py 1500
+#
+# Valores em R$ de hoje. Percentuais de 0 a 100.
+# O sistema não escolhe a estratégia: ele só faz a conta a partir do que está aqui.
+
+gasto_mensal: 6000              # gasto médio do casal por mês (base da reserva)
+dolar: 5.40                     # cotação usada pra ativos com "moeda: USD" (depois vem da API do BCB)
+aporte_minimo_por_ordem: 50     # ordens menores que isso são descartadas e o valor redistribuído
+
+objetivos:
+  # 1) Reserva de emergência: completa primeiro.
+  - codigo: reserva
+    nome: Reserva de emergência
+    tipo: reserva
+    prioridade: 1
+    meses_de_gasto: 6           # meta = 6 × gasto_mensal
+    # Enquanto incompleta, leva até X% de cada aporte. 100 = tudo pra reserva até completar;
+    # menos que isso deixa as outras metas andando ao mesmo tempo (a reserva demora mais).
+    max_percentual_do_aporte: 70
+    ativos:
+      - codigo: TESOURO_SELIC   # ou CDB de liquidez diária; sem cotação = sugestão em R$
+        classe: RF
+        valor: 0
+
+  # 2) Aporte fixo: recebe sempre o mesmo valor por mês.
+  - codigo: viagem
+    nome: Viagens
+    tipo: mensal
+    prioridade: 2
+    aporte_mensal: 300
+    ativos:
+      - codigo: RF_VIAGEM       # genérico: CDB de liquidez diária
+        classe: RF
+        valor: 0
+
+  # 3) Metas com data: recebem o aporte mensal necessário pra chegar no valor na data.
+  - codigo: imovel
+    nome: Entrada do imóvel
+    tipo: datada
+    prioridade: 3
+    valor_alvo: 60000
+    data_alvo: 2030-12-01
+    retorno_real_aa: 5          # rendimento esperado acima da inflação, % ao ano
+    ativos:
+      - codigo: RF_IMOVEL
+        classe: RF
+        valor: 0
+
+  # 4) Longo prazo: recebe o que sobrar e é rebalanceado por classe e por ativo.
+  #    Meta opcional de renda: patrimônio-alvo = renda × 12 / rendimento real (4.000 × 12 / 5% = R$ 960 mil).
+  - codigo: independencia
+    nome: Independência financeira
+    tipo: longo_prazo
+    prioridade: 9
+    renda_mensal_alvo: 4000
+    rendimento_real_na_renda_aa: 5
+    classes:                    # metas por classe, somam 100
+      RF: 35
+      ACOES_BR: 25
+      FII: 15
+      EXTERIOR: 20
+      CRIPTO: 5
+    ativos:
+      # Troque pelos seus. "peso" é relativo dentro da classe (padrão 1 = partes iguais).
+      # Use "valor" (R$ atual) ou "quantidade" + "preco". Ação BR e FII compram só unidade inteira.
+      - {codigo: TESOURO_IPCA, classe: RF, valor: 500}
+      - {codigo: ACAO_A, classe: ACOES_BR, quantidade: 50, preco: 36.00}
+      - {codigo: ACAO_B, classe: ACOES_BR, quantidade: 23, preco: 52.00}
+      - {codigo: BOVA11, classe: ACOES_BR, quantidade: 10, preco: 130.00, peso: 2}
+      - {codigo: FII_A, classe: FII, quantidade: 150, preco: 9.80}
+      - {codigo: FII_B, classe: FII, quantidade: 4, preco: 160.00}
+      - {codigo: ETF_EUA, classe: EXTERIOR, moeda: USD, quantidade: 0.4, preco: 540.00}
+      - {codigo: BTC, classe: CRIPTO, valor: 800, preco: 600000}

@@ -4,10 +4,10 @@ Este arquivo é o contexto de referência para o Claude Code CLI trabalhar neste
 
 ## Visão geral
 
-Sistema pessoal (uso individual, um único usuário) com dois módulos:
+Sistema financeiro da família (hoje o casal: Henrique e a esposa, com carteira de investimentos única; os dois usam o bot) com dois módulos:
 
-1. **Gastos** — captura de nota fiscal via foto, extração automática dos itens/preços/mercado via IA de visão, dashboard de gastos e chat para perguntas em linguagem natural.
-2. **Investimentos** — acompanhamento de carteira de ações, fechamento mensal automatizado com relatório de rendimento, dashboard de investimentos.
+1. **Consumo** (mercado + combustível) — captura de nota fiscal via foto, extração automática dos itens/preços/mercado via IA de visão, abastecimentos (foto do cupom ou "abasteci 40L a 6,19"), métricas de consumo e perguntas em linguagem natural (RAG com pgvector + servidor MCP). **Não é controle de caixa** (decisão de 05/12/2026: o fluxo de caixa foi removido; as tabelas `cash_*` ficam como arquivo morto no banco).
+2. **Investimentos** — política de investimentos do casal (objetivos + metas por classe), sugestão de onde aportar, acompanhamento da carteira, fechamento mensal e dashboard.
 
 Interfaces: **bot do Telegram** (captura + chat rápido) e **dashboard web** (visualização, gráficos, relatórios).
 
@@ -15,7 +15,13 @@ Interfaces: **bot do Telegram** (captura + chat rápido) e **dashboard web** (vi
 
 ## Regras de negócio
 
-### Módulo de gastos
+### Módulo de consumo
+
+> Escopo desde 05/12/2026: só mercado e combustível, para ter noção de consumo, não controle financeiro.
+> Métricas em `backend/app/consumo.py` (sempre SQL + aritmética, nunca LLM): gasto por semana/mês, por
+> categoria de item e por item; histórico de um produto; vez mais barata e onde; quanto dura um produto
+> (mediana de dias até a compra seguinte / quantidade); preço do litro e posto mais barato.
+> Combustível: `backend/app/fuel.py` (parser determinístico do texto e item de combustível da nota).
 
 - O usuário tira ou envia uma foto da nota fiscal pelo bot do Telegram.
 - A foto é enviada para a **API do Gemini (modelo Flash)**, que extrai em formato JSON estruturado: nome do mercado, CNPJ (se legível), data da compra, lista de itens (nome, quantidade, preço unitário, preço total) e valor total da nota.
@@ -28,19 +34,21 @@ Interfaces: **bot do Telegram** (captura + chat rápido) e **dashboard web** (vi
 
 ### Módulo de investimentos
 
-- Ativos e transações (compra, venda, dividendo) são registrados manualmente pelo usuário (via bot ou dashboard) — não há integração automática com corretora nesta fase.
-- Cotações atuais são buscadas periodicamente via **brapi.dev** (API gratuita de dados da B3).
-- **Fechamento mensal automatizado** (rotina agendada, fim de cada mês):
-  - Calcula rendimento por ativo e da carteira consolidada no período.
-  - Compara com benchmarks de referência (CDI, Ibovespa) quando fizer sentido.
-  - Analisa concentração/diversificação da carteira.
-  - Envia um resumo pelo Telegram.
-- **Importante — postura da IA sobre "onde reinvestir"**: o agente nunca deve dar recomendação de compra categórica (ex: "compre X"). Ele apresenta dados objetivos (rendimento, concentração, dividend yield histórico, comparação com benchmark) e no máximo sugere pontos de atenção ("sua carteira está concentrada em Y", "Z não paga dividendos há N meses"). A decisão final é sempre do usuário. Isso é uma regra de produto, não apenas de estilo de resposta — não implementar nenhum fluxo que gere ordens de compra automáticas ou recomendações de alocação como se fossem conselho financeiro definitivo.
+> Design: `docs/2026-10-23-fase4-investimentos-design.md` · Plano: `docs/2026-10-23-fase4-investimentos-plan.md`
 
-### Chat / agente de IA (ambos os módulos)
+- Carteira única do casal, tudo no Inter: ações BR, FIIs, ETFs (BOVA11), renda fixa, ações americanas (Inter Global) e bitcoin.
+- **Posições**: planilha de posição da Área do Investidor da B3 (enviada pro bot) + entrada manual pro que não aparece na B3 (Inter Global, cripto). `inv_holdings` é a fonte da verdade da posição; `inv_transactions` é log.
+- **Política do casal**: objetivos (reserva, metas com data, longo prazo), prioridades, metas por classe e pesos por ativo. Editada em `politica.yaml` (fora do git) e carregada no banco.
+- **Motor de aporte** (`backend/app/invest/engine.py`): determinístico e sem I/O. Divide o aporte entre os objetivos por prioridade (reserva → metas datadas pelo aporte mensal necessário → longo prazo com a sobra). Dentro do objetivo, manda o dinheiro pra classe/ativo mais abaixo da meta, sem nunca vender. Mudança de comportamento só com teste novo.
+- Cotações via brapi.dev (B3), Banco Central (dólar, CDI, IPCA) e as fontes de EUA/cripto definidas no spike da I1, sempre com cache no banco.
+- Fechamento mensal (I2): rendimento por ativo e da carteira, comparação com CDI/IPCA/Ibovespa, concentração, resumo pelo Telegram.
+- **Postura sobre "onde aportar" (regra de produto):** o sistema **não escolhe estratégia nem opina sobre o mercado**. Quem define a política é o casal; o motor só aplica a política com aritmética. Toda sugestão mostra o porquê (% atual vs meta, quanto falta em cada objetivo). Nenhum LLM escolhe ativo: o chat de IA pode explicar uma sugestão, nunca inventar uma fora da política. Não implementar ordens automáticas, ranking de "melhores ações" nem recomendação de compra apresentada como conselho financeiro.
 
-- O agente usa a **API da Claude** com function calling, consultando o banco de dados pra responder perguntas em linguagem natural (ex: "quanto gastei em mercado esse mês?", "qual ação rendeu mais em 2026?").
-- Roda tanto no chat do Telegram quanto (futuramente) embutido no dashboard web.
+### Perguntas em linguagem natural (RAG + MCP)
+
+- **RAG** (`backend/app/rag/`): cada nome de produto normalizado vira um embedding (`gemini-embedding-001`, 768 dim.) em `product_embeddings` (pgvector, índice HNSW, cosseno). A pergunta vira embedding, a busca acha os produtos parecidos e as métricas de `consumo.py` fazem a conta só com eles.
+- **Ferramentas** (`backend/app/assistente/tools.py`): definidas uma vez, só leitura. Usadas pelo bot (function calling com o **Gemini**, `assistente/agent.py`; decisão de 05/12/2026 por já estar integrado e no tier gratuito) e pelo **servidor MCP** (`backend/mcp_server/server.py`, stdio, usuário Postgres só-leitura em `db/mcp_leitura.sql`).
+- Regra: o LLM só redige; todo número vem do resultado de uma ferramenta. Investimentos: só `carteira` (leitura) e `simular_aporte` (roda o motor determinístico sem salvar); o LLM nunca sugere ativo por conta própria.
 
 ---
 
@@ -68,7 +76,7 @@ Cada fase deve ser um incremento funcional e testável antes de avançar pra pr�
 - Imagens armazenadas no **Supabase Storage**, não em disco local (stateless).
 - **Critério de saída da fase**: usar de verdade por 1-2 semanas com notas reais antes de avançar, pra validar taxa de acerto da extração.
 
-### Fase 2 — Chat com IA sobre gastos
+### Fase 2 — Chat com IA sobre gastos (feito em dez/2026 como RAG + MCP; ver acima)
 - Agente com function calling (API da Claude) consultando o banco.
 - Perguntas básicas: total por período, por categoria/mercado, por produto.
 - Comparação de preço entre mercados baseada no histórico.
@@ -78,11 +86,12 @@ Cada fase deve ser um incremento funcional e testável antes de avançar pra pr�
 - Gráficos de gastos (por mês, por mercado, por categoria).
 - Visualização de itens e histórico de notas.
 
-### Fase 4 — Módulo de ações
-- Registro manual de transações (compra/venda/dividendo).
-- Integração com brapi.dev pra cotações.
-- Rotina de fechamento mensal via **Vercel Cron Jobs** (configurado no `vercel.json`) + relatório automático via Telegram.
-- Dashboard de carteira (rendimento, alocação, comparação com benchmark).
+### Fase 4 — Investimentos (trilha paralela)
+Não depende do módulo de gastos, então roda em paralelo à validação da Fase 1 (que só precisa de tempo de uso). A regra de não pular etapas vale dentro de cada trilha. Detalhes no design e no plano em `docs/`.
+- **I1 — Onde aportar**: política no banco, planilha da B3, cotações, `/aporte` `/carteira` `/metas` `/pos`. **Critério de saída:** `/carteira` batendo com o app do Inter depois de importar a planilha da B3 e lançar o resto com `/pos` (os aportes reais ficam pra quando houver dinheiro pra aportar; decisão de 25/10/2026).
+- **I2 — Histórico e fechamento mensal**: movimentações e proventos, rentabilidade, CDI/IPCA/Ibovespa, fechamento mensal via **Vercel Cron Jobs** (`vercel.json`) + resumo no Telegram.
+- **I3 — Dashboard de carteira e metas** (precisa de login antes).
+- **I4 — Planejamento**: projeções e simulações; gasto mensal real alimentando a meta da reserva.
 
 ### Fase 5 (futuro, não iniciar sem validar as anteriores)
 - Chat de IA embutido no dashboard web (não só no Telegram).
@@ -92,17 +101,21 @@ Cada fase deve ser um incremento funcional e testável antes de avançar pra pr�
 
 ## Stack técnica
 
-- **Bot**: Python + `python-telegram-bot` (WEBHOOK obrigatório em serverless; polling apenas para dev rápido)
+- **Bot**: Python + FastAPI chamando a Bot API do Telegram direto via `httpx` (sem framework de bot); WEBHOOK obrigatório em serverless
 - **Backend / Bot / Dashboard**: deployados no **Vercel** (Python Runtime / Next.js); sem VPS
 - **Banco**: Postgres (Supabase, free tier) — **dois projetos** (dev/staging e prod)
+  - Backend conecta pelo **Transaction pooler** do Supabase (porta 6543) com `NullPool`; RLS ligado em todas as tabelas sem policy (chave pública não lê nada).
 - **Imagens de nota fiscal**: **Supabase Storage** (bucket dedicado); nunca disco local (stateless)
 - **Extração de nota fiscal**: API do Gemini (modelo Flash) — usar a AI Studio API key, **nunca habilitar billing** nesse projeto do Google Cloud pra não perder o tier gratuito
-- **Cotações**: brapi.dev
-- **Agente de IA (chat)**: API da Claude, com function calling contra o banco
+  - Modelos configuráveis em `GEMINI_MODELS` (lista com fallback quando um dá 429/404). Imagem vai inline (base64) e a resposta é forçada por JSON schema (`backend/app/services/extractor.py`).
+- **Cotações**: brapi.dev (B3) e API do Banco Central (dólar, CDI, IPCA); EUA e cripto definidos no spike da I1
+- **Perguntas (chat)**: Gemini com function calling (bot) + servidor MCP (qualquer cliente MCP); embeddings `gemini-embedding-001` + pgvector
 - **Dashboard**: Next.js, hospedado no Vercel (free tier), gráficos com Recharts
 - **Cron mensal**: Vercel Cron Jobs (`vercel.json`)
 
 ## Schema de banco (referência inicial — evoluir conforme necessário)
+
+> **Schema oficial atual: `db/migrations/*.sql`** (espelhado em `backend/app/models.py`). O bloco abaixo é a referência original; a Fase 1 adicionou `items_sum`, `access_key`, `confirmation_mode`, `pending_receipts`, `processed_updates` etc. Toda mudança de schema = novo arquivo `db/migrations/00N_*.sql` + ajuste no `models.py`. Investimentos usam tabelas com prefixo `inv_` (`002_investimentos.sql`), que substituem `assets`/`transactions` do bloco abaixo.
 
 ```sql
 create table stores (
@@ -170,7 +183,8 @@ Princípio geral: **simples, funcional, fácil de interagir, bonito** — sem ex
 
 ## O que evitar
 
-- Não implementar recomendações de compra automática de ações como se fossem conselho financeiro definitivo (ver seção de regras de negócio).
+- Não deixar IA/LLM escolher ativo nem gerar recomendação fora da política do casal. O motor de aporte só aplica a política (ver regras de negócio).
+- Não commitar dados financeiros reais (`politica.yaml`, planilhas da B3, posições): o repositório tem remoto público. Fixtures sempre anonimizadas.
 - Não fazer scraping de portais de SEFAZ nesta fase — decisão consciente de usar IA de visão em vez de QR code, pra manter o projeto simples de manter.
 - Não habilitar billing no projeto do Google Cloud usado pra API do Gemini.
 - Não pular a validação de soma dos itens antes de gravar uma nota no banco.

@@ -1,4 +1,7 @@
-web/.next
-web/build*.log
-web/.env.local
-web/.env*.local
+.next/
+node_modules/
+.env.local
+.env*.local
+next-env.d.ts
+*.tsbuildinfo
+build*.log

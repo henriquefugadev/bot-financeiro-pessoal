@@ -1,49 +1,73 @@
-# backend/app/services/storage.py
-import os, requests
-from app.services.logger import get_logger
+"""Supabase Storage (bucket privado) para as fotos das notas.
 
-logger = get_logger("storage")
+Guardamos no banco só o caminho dentro do bucket (ex.: 2026/09/<uuid>.jpg).
+Para exibir a foto, gere uma URL assinada temporária com `signed_url()`.
+"""
+from __future__ import annotations
 
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY")
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+import logging
+from typing import Optional
+from urllib.parse import quote
 
-def download_telegram_file(file_id: str, token: str = None) -> bytes:
-    """Download file from Telegram servers using file_id."""
-    token = token or TELEGRAM_TOKEN
-    url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
-    resp = requests.get(url, timeout=15)
-    resp.raise_for_status()
+import httpx
 
-    file_path = resp.json()["result"]["file_path"]
-    download_url = f"https://api.telegram.org/bot{token}/file/bot{token}/{file_path}"
+logger = logging.getLogger(__name__)
 
-    logger.info(f"Baixando arquivo do Telegram: {file_id}")
-    file_resp = requests.get(download_url, timeout=30)
-    file_resp.raise_for_status()
 
-    return file_resp.content
+class StorageError(Exception):
+    pass
 
-def upload_receipt_image(file_bytes: bytes, filename: str) -> str:
-    """Upload compressed image to Supabase Storage."""
-    import hashlib
-    file_hash = hashlib.md5(file_bytes).hexdigest()[:8]
-    storage_path = f"receipts/{file_hash}_{filename}"
 
-    headers = {
-        "apikey": SUPABASE_KEY,
-        "Authorization": f"Bearer {SUPABASE_KEY}",
-        "Content-Type": "image/jpeg",
-        "x-upsert": "true"
-    }
+class ReceiptStorage:
+    def __init__(
+        self,
+        supabase_url: str,
+        service_key: str,
+        bucket: str = "receipts",
+        client: Optional[httpx.Client] = None,
+    ) -> None:
+        self.base = supabase_url.rstrip("/")
+        self.key = service_key
+        self.bucket = bucket
+        self.client = client or httpx.Client(timeout=30.0)
 
-    url = f"{SUPABASE_URL}/storage/v1/object/{storage_path}"
-    logger.info(f"Fazendo upload para Supabase Storage: {storage_path}")
+    @property
+    def configured(self) -> bool:
+        return bool(self.base and self.key)
 
-    resp = requests.post(url, headers=headers, data=file_bytes, timeout=30)
-    resp.raise_for_status()
+    def _headers(self) -> dict[str, str]:
+        return {"apikey": self.key, "Authorization": f"Bearer {self.key}"}
 
-    public_url = f"{SUPABASE_URL}/storage/v1/object/public/{storage_path}"
-    logger.info(f"Upload concluído: {public_url}")
+    def upload(self, data: bytes, path: str, content_type: str = "image/jpeg") -> str:
+        if not self.configured:
+            raise StorageError("SUPABASE_URL/SUPABASE_SERVICE_KEY não configurados")
+        url = f"{self.base}/storage/v1/object/{self.bucket}/{quote(path)}"
+        headers = {**self._headers(), "Content-Type": content_type, "x-upsert": "true"}
+        try:
+            resp = self.client.post(url, content=data, headers=headers)
+        except httpx.HTTPError as exc:
+            raise StorageError(f"falha de rede no upload: {exc}") from exc
+        if resp.status_code >= 300:
+            raise StorageError(f"upload recusado: HTTP {resp.status_code} {resp.text[:300]}")
+        logger.info("Imagem salva no Storage: %s/%s (%d KB)", self.bucket, path, len(data) // 1024)
+        return path
 
-    return public_url
+    def delete(self, path: str) -> None:
+        if not self.configured:
+            raise StorageError("SUPABASE_URL/SUPABASE_SERVICE_KEY não configurados")
+        url = f"{self.base}/storage/v1/object/{self.bucket}/{quote(path)}"
+        try:
+            resp = self.client.delete(url, headers=self._headers())
+        except httpx.HTTPError as exc:
+            raise StorageError(f"falha de rede ao apagar: {exc}") from exc
+        if resp.status_code >= 300 and resp.status_code != 404:  # 404: já não estava lá
+            raise StorageError(f"exclusão recusada: HTTP {resp.status_code} {resp.text[:300]}")
+        logger.info("Imagem apagada do Storage: %s/%s", self.bucket, path)
+
+    def signed_url(self, path: str, expires_in: int = 3600) -> str:
+        url = f"{self.base}/storage/v1/object/sign/{self.bucket}/{quote(path)}"
+        resp = self.client.post(url, json={"expiresIn": expires_in}, headers=self._headers())
+        if resp.status_code >= 300:
+            raise StorageError(f"não foi possível assinar URL: HTTP {resp.status_code}")
+        signed = resp.json().get("signedURL") or resp.json().get("signedUrl")
+        return f"{self.base}/storage/v1{signed}"

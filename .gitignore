@@ -1,10 +1,34 @@
+# segredos
 .env
+.env.*
+!*.example
+backend/.env
 
+# vercel / node
 .vercel
-.superpowers/
-
 node_modules/
-web/node_modules/
 .next/
 
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# ferramentas de agente
+.superpowers/
+
+# fotos reais de notas (dados pessoais)
 notas fiscais/
+
+# política de investimentos real (dados pessoais; só o exemplo vai pro git)
+politica.yaml
+
+# planilhas reais exportadas da B3 (dados pessoais; a fixture anonimizada fica em backend/tests/fixtures)
+b3/
+
+# backups do banco/Storage (dados pessoais; ficam fora do repo, em D:/BACKUPS)
+backups/
+*.dump
+manifest.json

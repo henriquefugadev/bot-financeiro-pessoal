@@ -1,293 +1,162 @@
-from fastapi import FastAPI, Request, HTTPException
-from datetime import datetime, timezone
-import httpx, os, json
+"""API HTTP (FastAPI) — roda como Python Function no Vercel.
 
-from app.services.logger import get_logger
-from app.services.database import upsert_store, create_receipt_with_items
-from app.services.storage import download_telegram_file, upload_receipt_image
-from app.services.compression import compress_image
-from app.services.receipt_extractor import extract_receipt
+Rotas:
+  GET  /health             -> checagem simples
+  GET  /cron/keep-alive    -> Vercel Cron diário: toca no banco (Supabase free pausa após 7 dias sem uso),
+                              nos projetos de KEEPALIVE_DATABASE_URLS (dev/staging) e atualiza as
+                              cotações velhas (o Hobby só roda cron 1×/dia)
+  POST /webhook/telegram   -> updates do Telegram (WEBHOOK, sem polling)
+  /api/*                   -> dashboard web (login obrigatório; ver app/web_api.py)
+"""
+from __future__ import annotations
 
-app = FastAPI(title="Sistema Financeiro Pessoal - Backend")
-logger = get_logger(__name__)
+import hmac
+import logging
+from functools import lru_cache
+from typing import Any, Optional
 
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
-TELEGRAM_SECRET_TOKEN = os.getenv("TELEGRAM_SECRET_TOKEN")
+from fastapi import Body, FastAPI, Header, HTTPException
+from sqlalchemy import func, select, text
 
-# Validation tolerance: R$0.05 (5 cents) to account for rounding
-SUM_TOLERANCE = 0.05
+from app import repository, web_api
+from app.assistente.agent import GeminiAssistant
+from app.bot import BotService
+from app.config import get_settings
+from app.db import build_engine, get_session_factory, session_scope
+from app.invest.prices import default_providers, refresh_prices
+from app.logging_setup import setup_logging
+from app.rag import embeddings
+from app.models import InvHolding, Receipt
+from app.services.extractor import GeminiExtractor
+from app.services.storage import ReceiptStorage
+from app.telegram_api import TelegramAPI
+from app.tenant import system_factory
+
+setup_logging()
+logger = logging.getLogger("app")
+
+app = FastAPI(title="Bot financeiro pessoal", docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(web_api.router)
+
+CRON_PRICE_BUDGET_S = 8  # limite de função do Hobby; ~15 ativos levam ~3 s
+
+
+def price_providers():
+    return default_providers(get_settings().brapi_token)
+
+
+@lru_cache(maxsize=1)
+def get_bot() -> BotService:
+    settings = get_settings()
+    return BotService(
+        settings=settings,
+        telegram=TelegramAPI(settings.telegram_token),
+        extractor=GeminiExtractor(settings.gemini_api_key, settings.gemini_models),
+        storage=ReceiptStorage(settings.supabase_url, settings.supabase_service_key, settings.storage_bucket),
+        session_factory=get_session_factory(settings.database_url),
+        embedder=embeddings.from_settings(settings),
+        assistant=GeminiAssistant(settings.gemini_api_key, settings.gemini_models) if settings.gemini_api_key else None,
+    )
+
+
+def ping_database(url: str) -> None:
+    """Toca num banco que o app não usa (ex.: projeto dev/staging) só pra contar como atividade."""
+    engine = build_engine(url)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("select 1"))
+            conn.execute(text("select current_timestamp"))
+    finally:
+        engine.dispose()
+
+
+def _same_secret(given: Optional[str], expected: str) -> bool:
+    return bool(given) and hmac.compare_digest(given.encode(), expected.encode())
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok"}
+def health() -> dict[str, Any]:
+    s = get_settings()
+    return {
+        "status": "ok",
+        "config": {
+            "telegram": bool(s.telegram_token),
+            "webhook_secret": bool(s.telegram_secret_token),
+            "allowed_chats": len(s.allowed_chat_ids),
+            "gemini": bool(s.gemini_api_key),
+            "gemini_models": list(s.gemini_models),
+            "database": bool(s.database_url),
+            "storage": bool(s.supabase_url and s.supabase_service_key),
+            # cotações: brapi (B3) precisa de token; Yahoo, Mercado Bitcoin e BCB não usam chave
+            "brapi": bool(s.brapi_token),
+        },
+    }
 
 
 @app.get("/cron/keep-alive")
-def keep_alive():
-    return {"status": "alive", "note": "ping anti-pausa"}
-
-
-@app.post("/receipts")
-def persist_receipt(data: dict):
-    """
-    Direct API endpoint for receiving receipt data (without Telegram).
-    Used by dashboard or external integrations.
-    """
-    logger.info("Receiving receipt via API endpoint")
-
-    store_name = data.get("store_name")
-    cnpj = data.get("cnpj")
-    purchased_at = data.get("purchased_at")
-    total_amount = data.get("total_amount")
-    items = data.get("items", [])
-
-    try:
-        # Parse date or use current time
+def keep_alive(authorization: Optional[str] = Header(None)) -> dict[str, Any]:
+    s = get_settings()
+    if s.cron_secret and not _same_secret(authorization, f"Bearer {s.cron_secret}"):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    # cron de sistema: conta as linhas de todas as casas e as cotações são globais
+    system = system_factory(get_session_factory(s.database_url))
+    with session_scope(system) as session:
+        # o Supabase pausa por falta de "atividade de usuário": lê tabelas de verdade, não só select 1
+        receipts = session.scalar(select(func.count()).select_from(Receipt))
+        holdings = session.scalar(select(func.count()).select_from(InvHolding))
+        purged = repository.purge_old_updates(session)
+    extra_ok, extra_failed = 0, []
+    for i, url in enumerate(s.keepalive_database_urls, start=1):
         try:
-            purchase_datetime = datetime.fromisoformat(purchased_at.replace("Z", "+00:00"))
-        except (ValueError, AttributeError):
-            logger.warning(f"Could not parse date '{purchased_at}', using current time")
-            purchase_datetime = datetime.now(timezone.utc)
-
-        # Upsert store
-        store = upsert_store(cnpj=cnpj, name=store_name)
-        logger.info(f"Store upserted: {store.id if store else 'None'}")
-
-        # Create receipt and items in a single transaction
-        receipt = create_receipt_with_items(
-            store_id=store.id if store else None,
-            purchased_at=purchase_datetime,
-            total_amount=total_amount,
-            extraction_confirmed=True,
-            raw_extraction=json.dumps(data),
-            image_path=None,
-            items=items
-        )
-
-        logger.info(f"Receipt created: {receipt.id}")
-        return {"status": "ok", "receipt_id": receipt.id}
-
-    except Exception as e:
-        logger.error(f"Error saving receipt: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+            ping_database(url)
+            extra_ok += 1
+        except Exception:  # noqa: BLE001 — um projeto fora do ar não derruba o keep-alive
+            logger.exception("keep-alive: banco extra #%d falhou", i)
+            extra_failed.append(i)
+    try:
+        providers, bcb = price_providers()
+        with session_scope(system) as session:
+            r = refresh_prices(session, providers, bcb, budget_s=CRON_PRICE_BUDGET_S)
+        prices = {"updated": r.updated, "failed": r.failed, "series": r.series_updated, "out_of_time": r.out_of_time}
+    except Exception as exc:  # noqa: BLE001 — cotação nunca derruba o keep-alive
+        logger.exception("atualização de cotações falhou")
+        prices = {"error": type(exc).__name__}
+    return {
+        "status": "alive",
+        "receipts": receipts,
+        "holdings": holdings,
+        "purged_updates": purged,
+        "extra_databases": {"ok": extra_ok, "failed": extra_failed},
+        "prices": prices,
+    }
 
 
 @app.post("/webhook/telegram")
-async def telegram_webhook(request: Request, x_telegram_bot_api_secret_token: str = None):
-    """
-    Webhook endpoint for Telegram bot.
-    Receives updates from Telegram and processes receipt photos.
-    """
-    # Validate secret token
-    if TELEGRAM_SECRET_TOKEN and x_telegram_bot_api_secret_token != TELEGRAM_SECRET_TOKEN:
-        raise HTTPException(status_code=403, detail="Forbidden")
+def telegram_webhook(
+    update: dict[str, Any] = Body(...),
+    x_telegram_bot_api_secret_token: Optional[str] = Header(None),
+) -> dict[str, str]:
+    s = get_settings()
+    if not s.telegram_secret_token:
+        logger.error("TELEGRAM_SECRET_TOKEN não configurado: recusando webhook")
+        raise HTTPException(status_code=503, detail="webhook secret not configured")
+    if not _same_secret(x_telegram_bot_api_secret_token, s.telegram_secret_token):
+        raise HTTPException(status_code=403, detail="forbidden")
 
     try:
-        body = await request.json()
-    except Exception:
-        logger.error("Failed to parse webhook payload")
-        return {"status": "error", "message": "Invalid JSON"}
-
-    # Extract message
-    message = body.get("message", {})
-    chat = message.get("chat", {})
-    chat_id = chat.get("id")
-
-    if not chat_id:
-        return {"status": "ok"}
-
-    # Handle /start command
-    if message.get("text") == "/start":
-        await send_telegram_message_async(
-            chat_id,
-            "Olá! Envie uma foto de nota fiscal para começar.\n\n"
-            "Posso extrair automaticamente os itens e valores da sua compra."
-        )
-        return {"status": "ok"}
-
-    # Handle photo messages (receipt processing)
-    if "photo" in message:
-        photo = message.get("photo", [])
-        if not photo:
-            return {"status": "ok"}
-
-        file_id = photo[-1].get("file_id")  # Get highest resolution photo
-        logger.info(f"Received photo from chat_id: {chat_id}, file_id: {file_id}")
-
-        try:
-            # Step 1: Download image from Telegram
-            logger.info(f"Step 1: Downloading image from Telegram...")
-            image_bytes = download_telegram_file(file_id, TELEGRAM_TOKEN)
-            logger.info(f"Downloaded {len(image_bytes)} bytes from Telegram")
-
-            # Step 2: Compress image
-            logger.info(f"Step 2: Compressing image...")
-            compressed_bytes = compress_image(image_bytes)
-            logger.info(f"Compressed to {len(compressed_bytes)} bytes")
-
-            # Step 3: Upload to Supabase Storage
-            logger.info(f"Step 3: Uploading to storage...")
-            image_url = upload_receipt_image(compressed_bytes, file_id)
-            logger.info(f"Image uploaded: {image_url}")
-
-            # Step 4: Extract receipt data with Gemini
-            logger.info(f"Step 4: Extracting receipt data...")
-            receipt_data = extract_receipt(compressed_bytes)
-            logger.info(f"Extraction result: {json.dumps(receipt_data)}")
-
-            if not receipt_data:
-                await send_telegram_message_async(
-                    chat_id,
-                    "❌ Não foi possível extrair dados da nota fiscal. "
-                    "Por favor, tente enviar uma foto mais clara."
-                )
-                return {"status": "error", "message": "Extraction failed"}
-
-            # Validate extraction
-            extraction_valid, validation_message = validate_extraction(receipt_data)
-
-            if not extraction_valid:
-                # Send validation failure message to user
-                await send_telegram_message_async(chat_id, validation_message)
-                return {"status": "ok", "message": "Validation failed - user notified"}
-
-            # Extract data from extraction result
-            store_name = receipt_data.get("store_name", "Loja desconhecida")
-            cnpj = receipt_data.get("cnpj")
-            purchased_at = receipt_data.get("purchase_date")
-            total_amount = receipt_data.get("total_amount")
-            items = receipt_data.get("items", [])
-
-            # Parse date or use current time
-            try:
-                purchase_datetime = datetime.fromisoformat(purchased_at.replace("Z", "+00:00"))
-            except (ValueError, AttributeError):
-                logger.warning(f"Could not parse date '{purchased_at}', using current time")
-                purchase_datetime = datetime.now(timezone.utc)
-
-            # Step 5: Upsert store
-            logger.info(f"Step 5: Upserting store...")
-            store = upsert_store(cnpj=cnpj, name=store_name)
-            logger.info(f"Store upserted: {store.id if store else 'None'}")
-
-            # Step 6: Create receipt and items in a single transaction
-            logger.info(f"Step 6: Creating receipt and items...")
-            receipt = create_receipt_with_items(
-                store_id=store.id if store else None,
-                purchased_at=purchase_datetime,
-                total_amount=total_amount,
-                extraction_confirmed=True,
-                raw_extraction=json.dumps(receipt_data),
-                image_path=image_url,
-                items=items
-            )
-            logger.info(f"Receipt created: {receipt.id}")
-
-            # Step 7: Send success message to Telegram
-            success_text = (
-                f"✅ *Nota salva com sucesso!*\n\n"
-                f"🛒 {store_name}\n"
-                f"💰 Total: R$ {total_amount:.2f}\n"
-                f"📦 {len(items)} itens\n"
-                f"🗓️ {purchased_at[:10] if purchased_at else 'Data não identificada'}"
-            )
-            await send_telegram_message_async(chat_id, success_text)
-            logger.info(f"Success message sent to chat_id: {chat_id}")
-
-            return {"status": "ok", "receipt_id": receipt.id}
-
-        except (KeyError, json.JSONDecodeError) as e:
-            logger.error(f"Failed to parse Gemini response: {e}")
-            await send_telegram_message_async(
-                chat_id,
-                "❌ Erro ao processar a resposta da extração. Tente novamente."
-            )
-            return {"status": "error", "message": "Failed to parse extraction result"}
-        except (ValueError, AttributeError) as e:
-            logger.error(f"Invalid extraction data: {e}")
-            await send_telegram_message_async(
-                chat_id,
-                "❌ Dados inválidos na extração. Tente enviar outra foto."
-            )
-            return {"status": "error", "message": "Invalid extraction data"}
-        except Exception as e:
-            logger.error(f"Error processing receipt: {str(e)}", exc_info=True)
-            await send_telegram_message_async(
-                chat_id,
-                f"❌ Erro no processamento: {str(e)}"
-            )
-            return {"status": "error", "message": str(e)}
-
+        get_bot().handle_update(update)
+    except Exception:  # noqa: BLE001 — responder 200 evita o Telegram reenviar o mesmo update em loop
+        logger.exception("erro processando update %s", update.get("update_id"))
+        _notify_failure(update)
     return {"status": "ok"}
 
 
-def validate_extraction(receipt_data: dict) -> tuple[bool, str]:
-    """
-    Validate that the extracted data is consistent.
-    Returns (is_valid, message).
-    """
-    items = receipt_data.get("items", [])
-    total_amount = receipt_data.get("total_amount", 0)
-
-    if not items:
-        return False, "❌ Nenhum item encontrado na nota fiscal. Tente enviar outra foto mais clara."
-
-    # Sum item totals
-    calculated_total = sum(item.get("total_price", 0) for item in items)
-
-    # Check if total matches
-    difference = abs(calculated_total - total_amount)
-
-    if difference > SUM_TOLERANCE:
-        items_list = "\n".join(
-            f"- {item.get('product_name', 'Unknown')}: R$ {item.get('total_price', 0):.2f}"
-            for item in items[:10]  # Show first 10 items
-        )
-        message = (
-            f"⚠️ *Atenção - Soma não confere*\n\n"
-            f"Total da nota: R$ {total_amount:.2f}\n"
-            f"Soma dos itens: R$ {calculated_total:.2f}\n"
-            f"Diferença: R$ {difference:.2f}\n\n"
-            f"Itens extraídos:\n{items_list}"
-            f"{'...' if len(items) > 10 else ''}"
-        )
-        return False, message
-
-    return True, "Valid"
-
-
-async def send_telegram_message_async(chat_id: int, text: str):
-    """Send a message via Telegram Bot API using async HTTP client."""
-    if not TELEGRAM_TOKEN:
-        logger.warning("TELEGRAM_TOKEN not set, cannot send message")
+def _notify_failure(update: dict[str, Any]) -> None:
+    msg = update.get("message") or (update.get("callback_query") or {}).get("message") or {}
+    chat_id = (msg.get("chat") or {}).get("id")
+    if chat_id is None or not get_settings().is_chat_allowed(chat_id):
         return
-
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                url,
-                json={"chat_id": chat_id, "text": text},
-                timeout=10.0
-            )
-            response.raise_for_status()
-            logger.debug(f"Message sent to {chat_id}")
-    except httpx.HTTPError as e:
-        logger.error(f"Failed to send Telegram message: {e}")
-
-
-def send_telegram_message(chat_id: int, text: str):
-    """Send a message via Telegram Bot API (sync version for backwards compatibility)."""
-    if not TELEGRAM_TOKEN:
-        logger.warning("TELEGRAM_TOKEN not set, cannot send message")
-        return
-
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-    try:
-        import requests as req
-        response = req.post(url, json={"chat_id": chat_id, "text": text}, timeout=10)
-        response.raise_for_status()
-        logger.debug(f"Message sent to {chat_id}")
-    except req.RequestException as e:
-        logger.error(f"Failed to send Telegram message: {e}")
+        get_bot().tg.send_message(chat_id, "😵 Deu um erro inesperado do meu lado. Tente de novo daqui a pouco.")
+    except Exception:  # noqa: BLE001
+        logger.exception("não consegui avisar o usuário sobre o erro")

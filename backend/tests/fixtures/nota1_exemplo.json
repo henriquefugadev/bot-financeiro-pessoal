@@ -1,0 +1,32 @@
+{
+  "store_name": "SUPERMERCADO EXEMPLO",
+  "legal_name": null,
+  "cnpj": null,
+  "address": "RUA DAS PALMEIRAS, 100 - CENTRO",
+  "city": "CIDADE EXEMPLO - GO",
+  "purchased_at": "2026-09-01T20:09:47",
+  "access_key": "5226 0911 2223 3300 0181 6500 2000 0766 5590 0139 8621",
+  "nfce_number": "76655",
+  "items": [
+    {"line_number": 1, "code": "0000000056460", "description": "AZEITONA VERDE VALE FERTIL SACHE 120G", "quantity": 1.0, "unit": "Un", "unit_price": 5.99, "total_price": 5.99, "discount": 0},
+    {"line_number": 2, "code": "0000000052973", "description": "PROMOCAO AC. SUI LOMBO KG", "quantity": 1.156, "unit": "Kg", "unit_price": 15.99, "total_price": 18.48, "discount": 0},
+    {"line_number": 3, "code": "0000000048021", "description": "CONG. FILE DE COXASOBRE IQF SUPER FRAN", "quantity": 1.0, "unit": "Un", "unit_price": 17.99, "total_price": 17.99, "discount": 0},
+    {"line_number": 4, "code": "0000000053251", "description": "PROMOCAO AC. LINGUICA TOSCANA CHURRASCO", "quantity": 0.932, "unit": "Kg", "unit_price": 14.99, "total_price": 13.97, "discount": 0},
+    {"line_number": 5, "code": "0000000001310", "description": "KETCHUP HELLMANNS SQZ 380G", "quantity": 1.0, "unit": "Un", "unit_price": 12.49, "total_price": 12.49, "discount": 0},
+    {"line_number": 6, "code": "0000000046901", "description": "R. QUEIJO MUSSARELA ITALAC BARRA KG", "quantity": 0.38, "unit": "Kg", "unit_price": 38.99, "total_price": 14.82, "discount": 0},
+    {"line_number": 7, "code": "0000000057752", "description": "PROMOCAO CONG. MANDIOCA DESCASCADA FRUV", "quantity": 1.0, "unit": "Un", "unit_price": 6.99, "total_price": 6.99, "discount": 0},
+    {"line_number": 8, "code": "0000000048110", "description": "HORT.CENOURA KG", "quantity": 0.175, "unit": "Kg", "unit_price": 5.99, "total_price": 1.05, "discount": 0},
+    {"line_number": 9, "code": "0000000045474", "description": "PROMOCAO HORT.BATATA INGLESA KG", "quantity": 0.495, "unit": "Kg", "unit_price": 3.49, "total_price": 1.73, "discount": 0},
+    {"line_number": 10, "code": "0000000018833", "description": "RACAO FRISKIES 85G ADULTO CORDEIRO", "quantity": 1.0, "unit": "Un", "unit_price": 3.49, "total_price": 3.49, "discount": 0},
+    {"line_number": 11, "code": "0000000019487", "description": "RACAO FRISKIES 85G ADULTO PEIXE BRANCO", "quantity": 1.0, "unit": "Un", "unit_price": 3.49, "total_price": 3.49, "discount": 0},
+    {"line_number": 12, "code": "0000000019487", "description": "RACAO FRISKIES 85G ADULTO PEIXE BRANCO", "quantity": 1.0, "unit": "Un", "unit_price": 3.49, "total_price": 3.49, "discount": 0},
+    {"line_number": 13, "code": "0000000036248", "description": "R. FLAN CARAM ITAMBE BDJ 200G", "quantity": 1.0, "unit": "Un", "unit_price": 5.59, "total_price": 5.59, "discount": 0},
+    {"line_number": 14, "code": "0000000000754", "description": "DES. REXONA ROLLON 50ML MASC ANTIBACIN", "quantity": 1.0, "unit": "Un", "unit_price": 10.29, "total_price": 10.29, "discount": 0},
+    {"line_number": 15, "code": "0000000001060", "description": "SAB. NIVEA 85GR HIDRAT AVEIA", "quantity": 1.0, "unit": "Un", "unit_price": 2.69, "total_price": 2.69, "discount": 0},
+    {"line_number": 16, "code": "0000000048094", "description": "HORT.LARANJA PERA KG", "quantity": 1.045, "unit": "Kg", "unit_price": 2.59, "total_price": 2.71, "discount": 0}
+  ],
+  "discount_total": 0,
+  "total_amount": 125.26,
+  "payment_method": "Cartao de Credito",
+  "warnings": ["CNPJ cortado no topo da foto"]
+}

@@ -1,0 +1,5 @@
+-r ../requirements.txt
+pytest>=8
+uvicorn[standard]>=0.30
+pyyaml>=6
+mcp>=2.3,<3   # servidor MCP (backend/mcp_server), fora do deploy do Vercel

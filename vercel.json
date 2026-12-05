@@ -2,40 +2,18 @@
   "version": 2,
   "builds": [
     {
-      "src": "backend/app/main.py",
-      "use": "@vercel/python"
-    },
-    {
-      "src": "web/package.json",
-      "use": "@vercel/next"
+      "src": "api/index.py",
+      "use": "@vercel/python",
+      "config": { "excludeFiles": "{web/**,docs/**,notas fiscais/**,b3/**,backend/tests/**,backend/.venv/**}" }
     }
   ],
   "routes": [
-    {
-      "src": "/health",
-      "dest": "backend/app/main.py",
-      "continue": true
-    },
-    {
-      "src": "/api/cron/ping",
-      "dest": "backend/app/main.py",
-      "continue": true
-    },
-    {
-      "src": "/receipts",
-      "dest": "backend/app/main.py",
-      "continue": true
-    },
-    {
-      "src": "/webhook/(.*)",
-      "dest": "backend/app/main.py",
-      "continue": true
-    }
+    { "src": "/health", "dest": "api/index.py" },
+    { "src": "/cron/(.*)", "dest": "api/index.py" },
+    { "src": "/webhook/(.*)", "dest": "api/index.py" },
+    { "src": "/api/(.*)", "dest": "api/index.py" }
   ],
   "crons": [
-    {
-      "path": "/api/cron/ping",
-      "schedule": "*/15 * * * *"
-    }
+    { "path": "/cron/keep-alive", "schedule": "17 9 * * *" }
   ]
 }

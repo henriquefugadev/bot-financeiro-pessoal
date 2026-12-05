@@ -1,0 +1,24 @@
+{
+  "store_name": "SUPERMERCADO EXEMPLO",
+  "legal_name": "EXEMPLO COMERCIO DE ALIMENTOS LTDA",
+  "cnpj": "11222333000181",
+  "address": "RUA DAS PALMEIRAS, 100 - CENTRO",
+  "city": "CIDADE EXEMPLO - GO",
+  "purchased_at": "02/09/2026 16:07:24",
+  "access_key": "5226 0911 2223 3300 0181 6500 5000 0909 5710 0161 5821",
+  "nfce_number": "90957",
+  "items": [
+    {"line_number": 1, "code": "0000000046507", "description": "MAC. BARILLA OVOS 500G FETTUCINE", "quantity": "1,000", "unit": "Un", "unit_price": "7,19", "total_price": "7,19"},
+    {"line_number": 2, "code": "0000000045539", "description": "PAD. PAO FRANCES PANATTOS KG", "quantity": "0,448", "unit": "Kg", "unit_price": "12,99", "total_price": "5,82"},
+    {"line_number": 3, "code": "0000000057682", "description": "SACO LIXO FORTALEZA ROLO 20X50L PRETO", "quantity": 1, "unit": "Pc", "unit_price": 9.99, "total_price": 9.99},
+    {"line_number": 4, "code": "0000000013809", "description": "ESPONJA LOUCA 3M SCOTCH BRITE NAO RISCA", "quantity": 1, "unit": "Un", "unit_price": 8.49, "total_price": 8.49},
+    {"line_number": 5, "code": "0000000052387", "description": "MOLHO TOMATE QUERO SACHE 240G TRADICION", "quantity": 1, "unit": "Sh", "unit_price": 2.49, "total_price": 2.49},
+    {"line_number": 6, "code": "0000000052387", "description": "MOLHO TOMATE QUERO SACHE 240G TRADICION", "quantity": 1, "unit": "Sh", "unit_price": 2.49, "total_price": 2.49},
+    {"line_number": 7, "code": "0000000023524", "description": "PROMOCAO OVOS DA FAMILIA BRANCO GRANDE", "quantity": 1, "unit": "Ct", "unit_price": 14.99, "total_price": 14.99},
+    {"line_number": 8, "code": "0000000047638", "description": "ANTI-SEPT BUCAL COLGATE 250ML PLAX ODOR", "quantity": 1, "unit": "Un", "unit_price": 12.99, "total_price": 12.99}
+  ],
+  "discount_total": null,
+  "total_amount": "64,45",
+  "payment_method": "Cartao de Credito",
+  "warnings": []
+}

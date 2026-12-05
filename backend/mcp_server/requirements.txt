@@ -1,0 +1,2 @@
+# Só para o servidor MCP (roda na sua máquina; o Vercel não instala isto).
+-r ../requirements-dev.txt
